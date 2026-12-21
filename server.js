@@ -3,7 +3,9 @@ const http = require('http');
 const WebSocket = require('ws');
 const path = require('path');
 const crypto = require('crypto');
+const url = require('url');
 const db = require('./db');
+const { stepMatch } = require('./simulator');
 
 const app = express();
 const server = http.createServer(app);
@@ -14,7 +16,6 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const JWT_SECRET = process.env.JWT_SECRET || 'krikbuzz-super-secret-key';
 
-// Password hashing & JWT helpers using built-in Node crypto
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -62,12 +63,35 @@ function authMiddleware(req, res, next) {
   }
 }
 
-// 1. Health Check
+function formatBallRow(row) {
+  return {
+    type: 'ball',
+    matchId: row.match_id,
+    seq: row.seq,
+    innings: row.innings,
+    over: row.over_num,
+    ballInOver: row.ball_in_over,
+    runs: row.runs,
+    extraRuns: row.extra_runs,
+    extraType: row.extra_type,
+    isWicket: Boolean(row.is_wicket),
+    batter: row.batter,
+    bowler: row.bowler,
+    commentary: row.commentary,
+    score: {
+      runs: row.total_runs,
+      wickets: row.total_wickets,
+      overs: row.overs_text
+    }
+  };
+}
+
+// Health Check
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
-// 2. Signup
+// Auth Routes
 app.post('/api/auth/signup', (req, res) => {
   const { name, email, password } = req.body;
   if (!name || !email || !password) {
@@ -75,42 +99,80 @@ app.post('/api/auth/signup', (req, res) => {
   }
   try {
     const passwordHash = hashPassword(password);
-    const stmt = db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)');
-    const result = stmt.run(name.trim(), email.toLowerCase().trim(), passwordHash, 'fan');
+    const result = db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)')
+      .run(name.trim(), email.toLowerCase().trim(), passwordHash, 'fan');
     const user = { id: Number(result.lastInsertRowid), name: name.trim(), email: email.toLowerCase().trim(), role: 'fan' };
-    const token = createToken(user);
-    res.status(201).json({ token, user });
+    res.status(201).json({ token: createToken(user), user });
   } catch (err) {
-    if (err.message.includes('UNIQUE')) {
-      return res.status(409).json({ error: 'Email already registered' });
-    }
+    if (err.message.includes('UNIQUE')) return res.status(409).json({ error: 'Email already registered' });
     res.status(500).json({ error: 'Signup failed' });
   }
 });
 
-// 3. Login
 app.post('/api/auth/login', (req, res) => {
   const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: 'Email and password are required' });
-  }
+  if (!email || !password) return res.status(400).json({ error: 'Email and password are required' });
+
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase().trim());
   if (!user || !verifyPassword(password, user.password_hash)) {
     return res.status(401).json({ error: 'Invalid email or password' });
   }
   const safeUser = { id: user.id, name: user.name, email: user.email, role: user.role };
-  const token = createToken(safeUser);
-  res.json({ token, user: safeUser });
+  res.json({ token: createToken(safeUser), user: safeUser });
 });
 
-// Protected test route
-app.get('/api/auth/me', authMiddleware, (req, res) => {
-  res.json({ user: req.user });
+// Matches & Balls REST Routes
+app.get('/api/matches', (req, res) => {
+  const matches = db.prepare('SELECT * FROM matches').all();
+  res.json({ matches });
 });
 
-wss.on('connection', (ws) => {
-  ws.send(JSON.stringify({ type: 'info', message: 'Connected to Krikbuzz Live' }));
+app.get('/api/matches/:id/balls', (req, res) => {
+  const since = parseInt(req.query.since || '0', 10) || 0;
+  const rows = db.prepare('SELECT * FROM balls WHERE match_id = ? AND seq > ? ORDER BY seq ASC')
+    .all(req.params.id, since);
+  res.json({ balls: rows.map(formatBallRow) });
 });
+
+// Admin-only manual ball trigger
+app.post('/api/matches/:id/simulate', authMiddleware, (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin role required' });
+  }
+  const ball = stepMatch(req.params.id, broadcastBall);
+  if (!ball) return res.status(404).json({ error: 'Match not found' });
+  res.json({ ball });
+});
+
+// WebSocket Hub with Reconnection Replay (?matchId=demo&since=0)
+function broadcastBall(matchId, payload) {
+  const message = JSON.stringify(payload);
+  wss.clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN && client.matchId === matchId) {
+      client.send(message);
+    }
+  });
+}
+
+wss.on('connection', (ws, req) => {
+  const parsed = url.parse(req.url, true);
+  const matchId = parsed.query.matchId || 'demo';
+  const since = parseInt(parsed.query.since || '0', 10) || 0;
+
+  ws.matchId = matchId;
+
+  // Replay missed balls in order
+  const missed = db.prepare('SELECT * FROM balls WHERE match_id = ? AND seq > ? ORDER BY seq ASC')
+    .all(matchId, since);
+  for (const row of missed) {
+    ws.send(JSON.stringify(formatBallRow(row)));
+  }
+});
+
+// Run live demo match simulator every 3 seconds
+setInterval(() => {
+  stepMatch('demo', broadcastBall);
+}, 3000);
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
