@@ -19,6 +19,42 @@ function formatOvers(legalBalls) {
   return `${completedOvers}.${ballsInCurrent}`;
 }
 
+function getBucketForRuns(runs) {
+  if (runs <= 5) return '0-5';
+  if (runs <= 10) return '6-10';
+  return '11+';
+}
+
+function calculatePredictionPoints(predicted, actualBucket) {
+  if (predicted === actualBucket) return 10;
+  const order = ['0-5', '6-10', '11+'];
+  const diff = Math.abs(order.indexOf(predicted) - order.indexOf(actualBucket));
+  return diff === 1 ? 3 : 0;
+}
+
+function settleOverPredictions(matchId, innings, completedOverNum) {
+  const overBalls = db.prepare(`
+    SELECT runs, extra_runs FROM balls
+    WHERE match_id = ? AND innings = ? AND over_num = ?
+  `).all(matchId, innings, completedOverNum);
+
+  const totalOverRuns = overBalls.reduce((sum, b) => sum + b.runs + b.extra_runs, 0);
+  const actualBucket = getBucketForRuns(totalOverRuns);
+
+  const pending = db.prepare(`
+    SELECT * FROM predictions
+    WHERE match_id = ? AND innings = ? AND over_num = ? AND settled = 0
+  `).all(matchId, innings, completedOverNum);
+
+  for (const pred of pending) {
+    const pts = calculatePredictionPoints(pred.bucket, actualBucket);
+    db.prepare('UPDATE predictions SET settled = 1, points_awarded = ? WHERE id = ?').run(pts, pred.id);
+    if (pts > 0) {
+      db.prepare('UPDATE users SET points = points + ? WHERE id = ?').run(pts, pred.user_id);
+    }
+  }
+}
+
 function stepMatch(matchId = 'demo', broadcastFn = null) {
   let match = db.prepare('SELECT * FROM matches WHERE id = ?').get(matchId);
   if (!match) return null;
@@ -26,6 +62,7 @@ function stepMatch(matchId = 'demo', broadcastFn = null) {
   // Reset match in a continuous loop after 5 overs (30 legal balls) or 10 wickets
   if (match.legal_balls >= 30 || match.wickets >= 10) {
     db.prepare('DELETE FROM balls WHERE match_id = ?').run(matchId);
+    db.prepare('DELETE FROM predictions WHERE match_id = ?').run(matchId);
     db.prepare(`
       UPDATE matches SET innings = 1, runs = 0, wickets = 0, legal_balls = 0, status = 'LIVE'
       WHERE id = ?
@@ -63,6 +100,11 @@ function stepMatch(matchId = 'demo', broadcastFn = null) {
     matchId, nextSeq, match.innings, overNum, ballInOver, outcome.runs, outcome.extra, outcome.extraType,
     outcome.wicket, batter, bowler, commentary, newRuns, newWickets, oversText
   );
+
+  // Settle predictions when an over finishes (every 6th legal ball)
+  if (isLegal && newLegalBalls % 6 === 0) {
+    settleOverPredictions(matchId, match.innings, overNum);
+  }
 
   const ballEvent = {
     type: 'ball',

@@ -47,9 +47,30 @@ db.exec(`
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(match_id, seq)
   );
+
+  CREATE TABLE IF NOT EXISTS predictions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    match_id TEXT NOT NULL,
+    innings INTEGER NOT NULL,
+    over_num INTEGER NOT NULL,
+    bucket TEXT NOT NULL,
+    settled INTEGER NOT NULL DEFAULT 0,
+    points_awarded INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, match_id, innings, over_num)
+  );
+
+  CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    user_name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  );
 `);
 
-// Ensure 'demo' match always exists
 const demoMatch = db.prepare('SELECT id FROM matches WHERE id = ?').get('demo');
 if (!demoMatch) {
   db.prepare(`
