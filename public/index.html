@@ -3,9 +3,113 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Krikbuzz Live</title>
+  <title>Krikbuzz Live | AI Match Centre</title>
+  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <h1>Krikbuzz Live - Setup Working!</h1>
+  <header class="topbar">
+    <div class="brand">🏏 Krikbuzz <span>LIVE</span></div>
+    <div class="conn-badge" id="ws-status">Connecting...</div>
+  </header>
+
+  <main class="container">
+    <!-- Live Scoreboard Card -->
+    <section class="card scoreboard">
+      <div class="match-meta">
+        <span id="match-title">IND vs AUS - T20 Live Clash</span>
+        <span class="live-pill">● INNINGS 1</span>
+      </div>
+      <div class="score-row">
+        <div class="big-score"><span id="score-runs">0</span>/<span id="score-wickets">0</span></div>
+        <div class="sub-score">
+          <div>Overs: <strong id="score-overs">0.0</strong></div>
+          <div>CRR: <strong id="score-crr">0.00</strong></div>
+        </div>
+      </div>
+      <div class="players-bar">
+        <span>🏏 Batter: <strong id="curr-batter">-</strong></span>
+        <span>⚾ Bowler: <strong id="curr-bowler">-</strong></span>
+      </div>
+      <div class="recent-balls" id="recent-balls"></div>
+    </section>
+
+    <!-- Auth Section -->
+    <section class="card auth-card" id="auth-section">
+      <div id="logged-out-view">
+        <h3>Fan Zone Login / Signup</h3>
+        <div class="form-row">
+          <input type="text" id="auth-name" placeholder="Name (for signup)" />
+          <input type="email" id="auth-email" placeholder="Email" />
+          <input type="password" id="auth-password" placeholder="Password" />
+        </div>
+        <div class="btn-row">
+          <button class="btn primary" onclick="handleAuth('login')">Login</button>
+          <button class="btn secondary" onclick="handleAuth('signup')">Quick Signup</button>
+        </div>
+        <p class="status-msg" id="auth-msg"></p>
+      </div>
+      <div id="logged-in-view" class="hidden">
+        <div class="user-bar">
+          <span>Logged in as <strong id="user-display"></strong></span>
+          <button class="btn small danger" onclick="logout()">Logout</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Over Prediction & Leaderboard Grid -->
+    <div class="grid-2">
+      <section class="card">
+        <h3>🎯 Predict Next Over (<span id="target-over">Over 2</span>)</h3>
+        <p class="hint">Exact bucket = 10 pts | Adjacent = 3 pts</p>
+        <div class="bucket-row">
+          <button class="btn bucket" onclick="submitPrediction('0-5')">0–5 Runs</button>
+          <button class="btn bucket" onclick="submitPrediction('6-10')">6–10 Runs</button>
+          <button class="btn bucket" onclick="submitPrediction('11+')">11+ Runs</button>
+        </div>
+        <p class="status-msg" id="pred-msg"></p>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h3>🏆 Fan Leaderboard</h3>
+          <button class="btn small" onclick="loadLeaderboard()">Refresh</button>
+        </div>
+        <ul class="list" id="leaderboard-list">
+          <li class="muted">No points scored yet.</li>
+        </ul>
+      </section>
+    </div>
+
+    <!-- Ask the Match AI & Live Fan Chat Grid -->
+    <div class="grid-2">
+      <section class="card">
+        <h3>🤖 Ask the Match (Grounded AI)</h3>
+        <p class="hint">Answers strictly from live match DB facts.</p>
+        <div class="input-group">
+          <input type="text" id="ask-input" placeholder="e.g. What is the score or last ball?" />
+          <button class="btn primary" onclick="askMatch()">Ask</button>
+        </div>
+        <div class="ai-answer" id="ai-answer">Ask anything about current score, wickets, or last ball!</div>
+      </section>
+
+      <section class="card">
+        <h3>💬 Live Fan Chat</h3>
+        <div class="feed-box" id="chat-box"></div>
+        <div class="input-group">
+          <input type="text" id="chat-input" placeholder="Cheer for your team..." />
+          <button class="btn primary" onclick="sendChat()">Send</button>
+        </div>
+        <p class="status-msg" id="chat-msg"></p>
+      </section>
+    </div>
+
+    <!-- Ball by Ball Commentary -->
+    <section class="card">
+      <h3>🎙️ Ball-by-Ball Commentary</h3>
+      <div class="feed-box tall" id="commentary-feed"></div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
 </body>
 </html>
